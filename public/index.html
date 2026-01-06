@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Liquidity Hunter - Trading Dashboard</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+    
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    :root {
+      --bg-primary: #0a0a0f;
+      --bg-secondary: #12121a;
+      --bg-card: rgba(18, 18, 26, 0.9);
+      --border-color: rgba(139, 92, 246, 0.2);
+      --text-primary: #e4e4e7;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #8b5cf6;
+      --accent-glow: rgba(139, 92, 246, 0.3);
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      background-image: 
+        linear-gradient(rgba(139, 92, 246, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(139, 92, 246, 0.03) 1px, transparent 1px);
+      background-size: 50px 50px;
+      pointer-events: none;
+      z-index: 0;
+    }
+    
+    .container {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      position: relative;
+      z-index: 1;
+    }
+    
+    /* Header */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem 1.5rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      margin-bottom: 1.5rem;
+      backdrop-filter: blur(10px);
+    }
+    
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    
+    .logo-icon {
+      font-size: 2.5rem;
+      color: var(--accent);
+      text-shadow: 0 0 20px var(--accent-glow);
+    }
+    
+    .logo h1 {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.5rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: 0.05em;
+    }
+    
+    .logo p {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    
+    .status-badge {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      background: rgba(139, 92, 246, 0.1);
+      border: 1px solid var(--border-color);
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      animation: pulse 2s infinite;
+    }
+    
+    .status-dot.scanning {
+      background: var(--warning);
+    }
+    
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    
+    .scan-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.5rem;
+      background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+      border: none;
+      border-radius: 12px;
+      color: white;
+      font-size: 0.9rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    
+    .scan-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 25px var(--accent-glow);
+    }
+    
+    .scan-btn:disabled {
+      opacity: 0.7;
+      cursor: not-allowed;
+    }
+    
+    .sound-toggle {
+      padding: 0.75rem;
+      background: rgba(39, 39, 42, 0.8);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: 1.2rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    
+    .sound-toggle:hover {
+      background: rgba(139, 92, 246, 0.2);
+    }
+    
+    .sound-toggle.muted {
+      color: var(--text-muted);
+    }
+    
+    /* Main Grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 1.5rem;
+    }
+    
+    @media (max-width: 1200px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    
+    /* Signals Section */
+    .signals-section {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 1.5rem;
+      backdrop-filter: blur(10px);
+    }
+    
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1.5rem;
+    }
+    
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    
+    .section-title span {
+      font-size: 1.25rem;
+    }
+    
+    .signal-count {
+      padding: 0.25rem 0.75rem;
+      background: rgba(139, 92, 246, 0.2);
+      border-radius: 6px;
+      font-size: 0.8rem;
+      color: #a78bfa;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    
+    .signals-list {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      max-height: calc(100vh - 300px);
+      overflow-y: auto;
+    }
+    
+    .signal-card {
+      background: rgba(39, 39, 42, 0.5);
+      border: 1px solid rgba(63, 63, 70, 0.5);
+      border-radius: 12px;
+      padding: 1.25rem;
+      border-left: 4px solid var(--success);
+      animation: slideIn 0.3s ease-out;
+    }
+    
+    .signal-card.short {
+      border-left-color: var(--danger);
+    }
+    
+    .signal-card.new {
+      animation: glow 1s ease-out;
+    }
+    
+    @keyframes slideIn {
+      from { transform: translateX(-20px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    
+    @keyframes glow {
+      0% { box-shadow: 0 0 30px var(--accent-glow); }
+      100% { box-shadow: none; }
+    }
+    
+    .signal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 1rem;
+    }
+    
+    .signal-type {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    
+    .signal-badge {
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.05em;
+    }
+    
+    .signal-badge.long {
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--success);
+    }
+    
+    .signal-badge.short {
+      background: rgba(239, 68, 68, 0.2);
+      color: var(--danger);
+    }
+    
+    .signal-pair {
+      font-size: 1rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    
+    .confidence-meter {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    
+    .confidence-bar {
+      width: 60px;
+      height: 6px;
+      background: rgba(63, 63, 70, 0.5);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    
+    .confidence-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.3s;
+    }
+    
+    .confidence-value {
+      font-size: 0.75rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+      min-width: 35px;
+    }
+    
+    .signal-levels {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    
+    .level-group {
+      text-align: center;
+    }
+    
+    .level-label {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-bottom: 0.25rem;
+    }
+    
+    .level-value {
+      font-size: 0.85rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    
+    .level-value.sl { color: var(--danger); }
+    .level-value.tp { color: var(--success); }
+    
+    .signal-reason {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      padding: 0.75rem;
+      background: rgba(139, 92, 246, 0.1);
+      border-radius: 8px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      margin-bottom: 0.75rem;
+    }
+    
+    .signal-reason span {
+      color: var(--accent);
+    }
+    
+    .signal-meta {
+      display: flex;
+      gap: 0.5rem;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+    
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+    
+    .empty-icon {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+      opacity: 0.3;
+    }
+    
+    /* Logs Section */
+    .logs-section {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 1.5rem;
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .logs-container {
+      flex: 1;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 8px;
+      padding: 1rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      overflow-y: auto;
+      max-height: calc(100vh - 350px);
+    }
+    
+    .log-entry {
+      padding: 0.35rem 0;
+      border-bottom: 1px solid rgba(63, 63, 70, 0.2);
+      display: flex;
+      gap: 0.5rem;
+    }
+    
+    .log-time {
+      color: var(--text-muted);
+      min-width: 70px;
+    }
+    
+    .log-message { color: var(--text-secondary); }
+    .log-message.success { color: var(--success); }
+    .log-message.error { color: var(--danger); }
+    .log-message.warning { color: var(--warning); }
+    .log-message.info { color: var(--text-secondary); }
+    
+    /* Stats Bar */
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      backdrop-filter: blur(10px);
+    }
+    
+    .stat-label {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 0.5rem;
+    }
+    
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    
+    .stat-value.success { color: var(--success); }
+    .stat-value.accent { color: var(--accent); }
+    
+    /* Notification Toast */
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 1rem 1.5rem;
+      background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+      border-radius: 12px;
+      color: white;
+      font-weight: 600;
+      box-shadow: 0 10px 40px rgba(139, 92, 246, 0.4);
+      z-index: 1000;
+      animation: toastIn 0.3s ease-out;
+      display: none;
+    }
+    
+    .toast.show {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    
+    @keyframes toastIn {
+      from { transform: translateX(100px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    
+    ::-webkit-scrollbar-track {
+      background: rgba(39, 39, 42, 0.3);
+      border-radius: 3px;
+    }
+    
+    ::-webkit-scrollbar-thumb {
+      background: rgba(139, 92, 246, 0.3);
+      border-radius: 3px;
+    }
+    
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(139, 92, 246, 0.5);
+    }
+
+    /* Mobile */
+    @media (max-width: 768px) {
+      .container { padding: 1rem; }
+      header { flex-direction: column; gap: 1rem; }
+      .stats-bar { grid-template-columns: repeat(2, 1fr); }
+      .signal-levels { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  
+  <div class="container">
+    <header>
+      <div class="logo">
+        <div class="logo-icon">◈</div>
+        <div>
+          <h1>LIQUIDITY HUNTER</h1>
+          <p>30M Market Structure Scanner</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="status-badge">
+          <div class="status-dot" id="statusDot"></div>
+          <span id="statusText">Ready</span>
+        </div>
+        <button class="sound-toggle" id="soundToggle" title="Toggle Sound">🔔</button>
+        <button class="scan-btn" id="scanBtn">
+          <span>◎</span>
+          Run Scan
+        </button>
+      </div>
+    </header>
+    
+    <div class="stats-bar">
+      <div class="stat-card">
+        <div class="stat-label">Total Signals</div>
+        <div class="stat-value accent" id="totalSignals">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Last Scan</div>
+        <div class="stat-value" id="lastScan">--:--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Pairs Monitored</div>
+        <div class="stat-value">8</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Risk/Reward</div>
+        <div class="stat-value success">3.5</div>
+      </div>
+    </div>
+    
+    <div class="main-grid">
+      <section class="signals-section">
+        <div class="section-header">
+          <h2 class="section-title">
+            <span>🎯</span>
+            Trade Signals
+          </h2>
+          <span class="signal-count" id="signalCount">0 signals</span>
+        </div>
+        <div class="signals-list" id="signalsList">
+          <div class="empty-state">
+            <div class="empty-icon">◎</div>
+            <p>No signals yet. Click "Run Scan" to analyze the market.</p>
+          </div>
+        </div>
+      </section>
+      
+      <section class="logs-section">
+        <div class="section-header">
+          <h2 class="section-title">
+            <span>📋</span>
+            Activity Log
+          </h2>
+        </div>
+        <div class="logs-container" id="logsContainer"></div>
+      </section>
+    </div>
+  </div>
+  
+  <div class="toast" id="toast">
+    <span>🔔</span>
+    <span id="toastMessage">New signal found!</span>
+  </div>
+  
+  <!-- Alert Sound -->
+  <audio id="alertSound" preload="auto">
+    <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2teleQAMKIHI6tuWSQoAFGPB8e25bgIABj2n4/jThVkAABNwuufjlWIUAAApjL7v6KJmAwAJWqHc+celcAAD" type="audio/wav">
+  </audio>
+  
+  <script>
+    const socket = io();
+    
+    let signals = [];
+    let soundEnabled = true;
+    let isScanning = false;
+    
+    // Elements
+    const signalsList = document.getElementById('signalsList');
+    const logsContainer = document.getElementById('logsContainer');
+    const scanBtn = document.getElementById('scanBtn');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const soundToggle = document.getElementById('soundToggle');
+    const toast = document.getElementById('toast');
+    const toastMessage = document.getElementById('toastMessage');
+    const alertSound = document.getElementById('alertSound');
+    const totalSignalsEl = document.getElementById('totalSignals');
+    const lastScanEl = document.getElementById('lastScan');
+    const signalCountEl = document.getElementById('signalCount');
+    
+    // Initialize
+    socket.on('init', (data) => {
+      signals = data.signals || [];
+      renderSignals();
+      if (data.lastScan) {
+        lastScanEl.textContent = new Date(data.lastScan).toLocaleTimeString();
+      }
+    });
+    
+    // Scan events
+    socket.on('scanStart', () => {
+      isScanning = true;
+      updateStatus(true);
+      scanBtn.disabled = true;
+      scanBtn.innerHTML = '<span class="spinner">⟳</span> Scanning...';
+    });
+    
+    socket.on('scanComplete', (data) => {
+      isScanning = false;
+      updateStatus(false);
+      scanBtn.disabled = false;
+      scanBtn.innerHTML = '<span>◎</span> Run Scan';
+      lastScanEl.textContent = new Date(data.lastScan).toLocaleTimeString();
+      totalSignalsEl.textContent = data.totalSignals;
+    });
+    
+    // New signals
+    socket.on('newSignals', (newSignals) => {
+      signals = [...newSignals, ...signals].slice(0, 50);
+      renderSignals();
+      
+      if (newSignals.length > 0) {
+        showToast(`${newSignals.length} new signal${newSignals.length > 1 ? 's' : ''} found!`);
+        playAlert();
+      }
+    });
+    
+    // Logs
+    socket.on('log', (log) => {
+      addLog(log.type, log.message);
+    });
+    
+    socket.on('signalsCleared', () => {
+      signals = [];
+      renderSignals();
+    });
+    
+    // Scan button
+    scanBtn.addEventListener('click', () => {
+      socket.emit('requestScan');
+    });
+    
+    // Sound toggle
+    soundToggle.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      soundToggle.textContent = soundEnabled ? '🔔' : '🔕';
+      soundToggle.classList.toggle('muted', !soundEnabled);
+    });
+    
+    function updateStatus(scanning) {
+      statusDot.classList.toggle('scanning', scanning);
+      statusText.textContent = scanning ? 'Scanning...' : 'Ready';
+    }
+    
+    function renderSignals() {
+      signalCountEl.textContent = `${signals.length} signal${signals.length !== 1 ? 's' : ''}`;
+      
+      if (signals.length === 0) {
+        signalsList.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">◎</div>
+            <p>No signals yet. Click "Run Scan" to analyze the market.</p>
+          </div>
+        `;
+        return;
+      }
+      
+      signalsList.innerHTML = signals.map((signal, index) => {
+        const isLong = signal.type === 'LONG';
+        const confidenceColor = signal.confidence >= 75 ? '#10b981' : 
+                               signal.confidence >= 50 ? '#f59e0b' : '#ef4444';
+        const riskPercent = Math.abs((signal.stopLoss - signal.entry) / signal.entry * 100).toFixed(2);
+        const rewardPercent = Math.abs((signal.takeProfit - signal.entry) / signal.entry * 100).toFixed(2);
+        
+        return `
+          <div class="signal-card ${isLong ? 'long' : 'short'} ${index === 0 ? 'new' : ''}">
+            <div class="signal-header">
+              <div class="signal-type">
+                <span class="signal-badge ${isLong ? 'long' : 'short'}">
+                  ${isLong ? '▲ LONG' : '▼ SHORT'}
+                </span>
+                <span class="signal-pair">${signal.symbol}</span>
+              </div>
+              <div class="confidence-meter">
+                <div class="confidence-bar">
+                  <div class="confidence-fill" style="width: ${signal.confidence}%; background: ${confidenceColor}"></div>
+                </div>
+                <span class="confidence-value">${signal.confidence}%</span>
+              </div>
+            </div>
+            
+            <div class="signal-levels">
+              <div class="level-group">
+                <div class="level-label">Entry</div>
+                <div class="level-value">$${formatPrice(signal.entry)}</div>
+              </div>
+              <div class="level-group">
+                <div class="level-label">Stop Loss</div>
+                <div class="level-value sl">$${formatPrice(signal.stopLoss)} (-${riskPercent}%)</div>
+              </div>
+              <div class="level-group">
+                <div class="level-label">Take Profit</div>
+                <div class="level-value tp">$${formatPrice(signal.takeProfit)} (+${rewardPercent}%)</div>
+              </div>
+              <div class="level-group">
+                <div class="level-label">R:R</div>
+                <div class="level-value">1:${signal.riskReward}</div>
+              </div>
+            </div>
+            
+            <div class="signal-reason">
+              <span>ℹ</span>
+              ${signal.reason}
+            </div>
+            
+            <div class="signal-meta">
+              <span>Structure: ${signal.structure}</span>
+              <span>•</span>
+              <span>${new Date(signal.timestamp).toLocaleTimeString()}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    
+    function addLog(type, message) {
+      const time = new Date().toLocaleTimeString('en-US', { hour12: false });
+      const logEntry = document.createElement('div');
+      logEntry.className = 'log-entry';
+      logEntry.innerHTML = `
+        <span class="log-time">${time}</span>
+        <span class="log-message ${type}">${message}</span>
+      `;
+      logsContainer.appendChild(logEntry);
+      logsContainer.scrollTop = logsContainer.scrollHeight;
+      
+      // Keep only last 100 logs
+      while (logsContainer.children.length > 100) {
+        logsContainer.removeChild(logsContainer.firstChild);
+      }
+    }
+    
+    function showToast(message) {
+      toastMessage.textContent = message;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+    
+    function playAlert() {
+      if (soundEnabled) {
+        alertSound.currentTime = 0;
+        alertSound.play().catch(() => {});
+      }
+    }
+    
+    function formatPrice(price) {
+      if (price >= 1000) {
+        return price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      } else if (price >= 1) {
+        return price.toFixed(4);
+      } else {
+        return price.toFixed(6);
+      }
+    }
+    
+    // Add initial log
+    addLog('info', 'Dashboard connected. Ready to scan.');
+  </script>
+</body>
+</html>
